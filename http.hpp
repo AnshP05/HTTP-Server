@@ -9,4 +9,10 @@ struct HttpRequest {
     std::string body;
 };
 
-bool parseRequest(const std::string& rawRequest, HttpRequest& result);
+enum class ParseStatus {
+    Complete,
+    Incomplete,
+    Invalid
+};
+
+ParseStatus parseRequest(const std::string& rawRequest, HttpRequest& result);

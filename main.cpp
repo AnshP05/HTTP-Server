@@ -45,7 +45,7 @@ int main() {
 		int csocket = accept(sock, nullptr, nullptr);
 
 		if (csocket >= 0) {
-			std::cout << "CLient connected: " << csocket << std::endl;
+			std::cout << "Client connected: " << csocket << std::endl;
 		} else {
 			std::perror("Accept");
 			close(sock);
@@ -54,7 +54,7 @@ int main() {
 
 		char buffer[1024];
 		std::string request;
-		constexpr size_t MAX_HEADER_SIZE = 8192;
+		HttpRequest parsedRequest;
 		while (true){
 			ssize_t n = recv(csocket, buffer, sizeof(buffer), 0);
 			if (n == -1) {
@@ -67,42 +67,42 @@ int main() {
 				std::cout << "Bytes recieved: " << n << std::endl;
 				std::cout.write(buffer, n);
 				request.append(buffer, n);
-				size_t idx = request.find("\r\n\r\n");
-				// Seperator found: within limit or no
-				// Not found: within limit or no?
-				if (idx != std::string::npos) {
-					if (idx > MAX_HEADER_SIZE - 4) {
-						std::cout << "Header too big\n";
+				ParseStatus status = parseRequest(request, parsedRequest);
+				if (status == ParseStatus::Incomplete) {
+					continue;
+				} else if (status == ParseStatus::Invalid) {
+					const char response[] =
+						"HTTP/1.1 400 Bad Request\r\n"
+						"Content-Length: 0\r\n"
+						"Connection: close\r\n"
+						"\r\n";
+					ssize_t s = send(csocket, response, sizeof(response) - 1, 0);
+					if (s == -1) {
+						std::perror("send");
 						break;
-					} else {
-						const char response[] =
-							"HTTP/1.1 200 OK\r\n"
-							"Content-Type: text/plain\r\n"
-							"Content-Length: 5\r\n"
-							"Connection: close\r\n"
-							"\r\n"
-							"Hello";
-						ssize_t s = send(csocket, response, sizeof(response) - 1, 0);
-						if (s > 0) {
-							std::cout << "Message accepted for transmission\n";
-							break;
-						} else if (s == 0) {
-							std::cout << "Empty message\n";
-							break;
-						} else {
-							std::perror("send");
-							break;
-						}
+					} else if (s > 0) {
+						std::cout << s << " bytes sent to OS for sending";
+						
 					}
-				}
-				else {
-					size_t size = request.size();
-					if (size >= MAX_HEADER_SIZE) {
-						std::cout << "Header too large, end not found.\n";
+					break;
+				} else {
+					std::cout << "Complete request\n";
+					const char response[] =
+						"HTTP/1.1 200 OK\r\n"
+						"Content-Type: text/plain\r\n"
+						"Content-Length: 5\r\n"
+						"Connection: close\r\n"
+						"\r\n"
+						"Hello";
+					ssize_t s = send(csocket, response, sizeof(response) - 1, 0);
+					if (s == -1) {
+						std::perror("send");
 						break;
-					} else {
-						continue;
+					} else if (s > 0) {
+						std::cout << s << " bytes sent to OS for sending";
+						
 					}
+					break;
 				}
 				
 			}

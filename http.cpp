@@ -1,6 +1,8 @@
 #include "http.hpp"
 #include <algorithm>
 #include <cctype>
+#include <charconv>
+#include <cstddef>
 static bool parseRequestLine(const std::string& rawRequest, HttpRequest& result) {
     size_t endIndex = rawRequest.find("\r\n");
     if (endIndex == std::string::npos) return false;
@@ -44,25 +46,66 @@ static bool parseHeaders(const std::string& rawRequest, HttpRequest& result) {
         std::transform(key.begin(), key.end(), key.begin(),[] (unsigned char c) { return std::tolower(c);});
         std::string value = trim(rawRequest.substr(colon + 1, end - colon - 1));
         if (headers.find(key) != headers.end()) return false;
-
+        if (key.find_first_of(" \t") != std::string::npos) return false;
         headers[key] = value;
 
         start = end + 2;
     }
 }
+static ParseStatus parseBody(const std::string& rawRequest, HttpRequest& result) {
+    if (result.headers.find("transfer-encoding") != result.headers.end()) {
+        return ParseStatus::Invalid;
+    }
+    auto it = result.headers.find("content-length");
+    if (it == result.headers.end()) {
+        return ParseStatus::Complete;
+    }
+    size_t size = 0;
+    const std::string& val = it->second;
+    auto [ptr, ec] = std::from_chars(val.data(), val.data() + val.size(), size);
+    if (ec != std::errc() || ptr != val.data()+ val.size()) {
+        return ParseStatus::Invalid;
+    }
+    constexpr size_t MAX_BODY_SIZE = 1048576;
+    if (size > MAX_BODY_SIZE) {
+        return ParseStatus::Invalid;
+    }
 
+    size_t start = rawRequest.find("\r\n\r\n");
+    if (start == std::string::npos) {
+        return ParseStatus::Invalid;
+    }
 
+    size_t end = rawRequest.size();
+    size_t bodyStart = start + 4;
+    if (end - bodyStart < size) {
+        return ParseStatus::Incomplete;
+    }
 
+    result.body = rawRequest.substr(bodyStart, size);
 
+    return ParseStatus::Complete;
 
+}
 
-bool parseRequest(const std::string& rawRequest, HttpRequest& result) {
+ParseStatus parseRequest(const std::string& rawRequest, HttpRequest& result) {
     result = HttpRequest{};
+    constexpr size_t MAX_HEAD_SIZE = 8192;
+    size_t header_end = rawRequest.find("\r\n\r\n");
+    if (header_end == std::string::npos) {
+        if (rawRequest.size() >= MAX_HEAD_SIZE) {
+            return ParseStatus::Invalid;
+        } else {
+            return ParseStatus::Incomplete;
+        }
+    } else if (header_end + 4 > MAX_HEAD_SIZE) {
+        return ParseStatus::Invalid;
+    }
     if (!parseRequestLine(rawRequest, result)) {
-        return false;
+        return ParseStatus::Invalid;
     }
     if (!parseHeaders(rawRequest, result)) {
-        return false;
+        return ParseStatus::Invalid;
     }
-    return true;
+    return parseBody(rawRequest, result);
 }
