@@ -4,6 +4,7 @@
 #include <netinet/in.h>
 #include <cstdio>
 #include <string>
+#include "http.hpp"
 
 int main() {
 	int sock = socket(AF_INET, SOCK_STREAM, 0);
