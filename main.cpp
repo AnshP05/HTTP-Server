@@ -5,6 +5,22 @@
 #include <cstdio>
 #include <string>
 #include "http.hpp"
+#include <fstream>
+#include <sstream>
+std::string contentTypeFor(const std::string& filename) {
+	size_t pos = filename.find_last_of('.');
+	if (pos == std::string::npos) return "application/octet-stream";
+	const std::string end = filename.substr(pos);
+	if (end == ".txt") {
+		return "text/plain";
+	} else if (end == ".html") {
+		return "text/html";
+	} else if (end == ".css") {
+		return "text/css";
+	} else {
+		return "application/octet-stream";
+	}
+}
 ssize_t respond(int clientSocket, const HttpRequest& request, ParseStatus status){
 	if (status == ParseStatus::Invalid) {
 		const char response[] =
@@ -24,6 +40,31 @@ ssize_t respond(int clientSocket, const HttpRequest& request, ParseStatus status
 			"Content-Length: " + std::to_string(body.size()) + 
 			"\r\n"+ "Connection: close\r\n" + "\r\n" + body;
 			return send(clientSocket, response.data(), response.size(), 0);
+		} else if (method == "GET" && (path == "/hello.txt" || path == "/index.html")) {
+			std::ifstream file("public" + path, std::ios::binary);
+			if (file) {
+				constexpr size_t MAX_FILE_SIZE = 1024 * 1024;
+				char buffer[4096]; 
+				std::string body = "";
+				while (file) {
+					file.read(buffer, sizeof(buffer));
+					auto bytesRead = file.gcount();
+					if (file.bad() || (file.fail() && !file.eof()) || body.size() + bytesRead > MAX_FILE_SIZE) {
+						const char response[] =
+							"HTTP/1.1 500 Internal Server Error\r\n"
+							"Content-Length: 0\r\n"
+							"Connection: close\r\n"
+							"\r\n";
+						return send(clientSocket, response, sizeof(response) - 1, 0);
+					}
+					body.append(buffer, bytesRead);
+				}
+				std::string response = "HTTP/1.1 200 OK\r\n" 
+				"Content-Type: " + contentTypeFor(path.substr(1)) + "\r\n"
+				"Content-Length: " + std::to_string(body.size()) + 
+				"\r\n"+ "Connection: close\r\n" + "\r\n" + body;
+				return send(clientSocket, response.data(), response.size(), 0);
+			}
 		} else if(method == "POST" && path == "/echo") {
 			const std::string& body = request.body;
 			std::string response = "HTTP/1.1 200 OK\r\n" 
@@ -32,20 +73,20 @@ ssize_t respond(int clientSocket, const HttpRequest& request, ParseStatus status
 			"Connection: close\r\n"
 			"\r\n" + body;
 			return send(clientSocket, response.data(), response.size(), 0);
-		} else {
-			const char response[] =
-				"HTTP/1.1 404 Not Found\r\n"
-				"Content-Length: 0\r\n"
-				"Connection: close\r\n"
-				"\r\n";
-			return send(clientSocket, response, sizeof(response) - 1, 0);
-		}
+		} 
+		const char response[] =
+			"HTTP/1.1 404 Not Found\r\n"
+			"Content-Length: 0\r\n"
+			"Connection: close\r\n"
+			"\r\n";
+		return send(clientSocket, response, sizeof(response) - 1, 0);
+		
 	}
 }
 int main() {
 	int sock = socket(AF_INET, SOCK_STREAM, 0);
 	if (sock >=  0){
-		std::cout << "Success" << sock << "\n";
+		std::cout << "Success\n" << sock << "\n";
 	} else {
 		std::perror("socket");
 		return 1;

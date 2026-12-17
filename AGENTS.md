@@ -27,7 +27,17 @@ development as longer-term motivations.
   engineering skills and evidence, not intelligence judgments.
 
 Current checkpoint: M5 core complete; routes/helper reviewed and nonempty/empty
-POST echo reported successful. M6 next: serve one fixed public/hello.txt file at
-GET /hello.txt, preserving existing routes. Introduce file streams as needed;
-do not derive filesystem paths from client input yet. Recheck the repository
+POST echo reported successful. M6: fixed GET /hello.txt serving is implemented,
+reviewed, and manually confirmed, including edits without restarting. MIME helper
+is implemented. Both exact file routes now share the read/response branch and
+compile. MIME lookup uses path.substr(1), and the learner confirmed HTML headers
+and browser rendering. Bounded 4 KiB reads with a 1 MiB body cap and 500 error
+handling are implemented, reviewed, and compile. The learner confirmed the
+small-limit rejection check; the 1 MiB cap is restored and compilation is clean.
+Obsolete ostringstream local removed. M7 next task: implement an isolated sendAll
+helper returning ssize_t, looping over unsent bytes, returning -1 for send errors
+or 0 for no progress. Review before replacing call sites. Interruption/SIGPIPE
+handling follows separately. M6 general mapping/safety remains deferred.
+The learner wants general filename handling
+deferred; keep the two exact routes for now. Recheck the repository
 before assigning work. The learner's newer instructions override these instructions.

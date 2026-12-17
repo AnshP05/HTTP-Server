@@ -43,8 +43,8 @@ mentoring support, excluding breaks. They are planning ranges, not deadlines.
 | M3 — Basic HTTP | Request/status lines, headers, CRLF, basic responses | Core complete; user reported successful curl requests | — | 0 new implementation |
 | M4 — Parser | Request-line/header/body parsing; limits; Content-Length validation; Complete/Incomplete/Invalid; main-loop integration | Core complete; manual split-body and invalid-length results reported. Protocol validation remains partial | Medium | 0.5–2 targeted follow-up |
 | M5 — Routing and dynamic responses | GET /; POST /echo; correct body lengths; shared response representation/formatting when useful | Core complete: routes/helper reviewed; GET/404 and nonempty/empty POST echo confirmed by user | — | 0 new implementation |
-| M6 — Static files | Restricted document root, file reads, MIME mapping, missing files, traversal/symlink safety, file-size bounds | Starting: next task is serving one fixed text file, before general path mapping | Medium–high | 4–8 |
-| M7 — Robust I/O and ownership | Send-all loop, interruptions, disconnect/SIGPIPE handling, timeouts, cleanup/RAII, consistent errors | Basic EOF/error/close handling exists; robust behavior not implemented | High | 5–10 |
+| M6 — Static files | Restricted document root, file reads, MIME mapping, missing files, traversal/symlink safety, file-size bounds | Fixed-file baseline implemented; small-limit rejection confirmed; 1 MiB cap restored. General path/safety work remains deferred | Medium–high | 4–8 |
+| M7 — Robust I/O and ownership | Send-all loop, interruptions, disconnect/SIGPIPE handling, timeouts, cleanup/RAII, consistent errors | Starting: isolated sendAll helper assigned; not implemented/integrated yet | High | 5–10 |
 | M8 — Concurrency | Threading, bounded worker pool/queue, synchronization, ownership, shutdown, connection limits | Not started; current server handles one client at a time | High | 8–16 |
 | M9 — Formal verification | Restore parser tests; unit/integration/edge cases for framing, routing, files, I/O, concurrency; sanitizer checks | Old test_http.cpp exists but is stale; formal work deferred | Medium–high | 5–10 |
 | M10 — Performance | Repeatable workloads; throughput and latency distribution; profiling; measured optimization | Not started | High | 6–12 |
@@ -102,12 +102,47 @@ M5 core complete: learner confirmed the empty POST echo check returned the
 expected response. This complements the prior nonempty echo, GET, and fallback
 404 reports. Formal regression coverage remains M9 work.
 
-Next task (M6): create a small public/hello.txt and serve that exact file for
-GET /hello.txt with text/plain and a calculated length. Preserve existing routes.
-Teach binary file input and reading bytes into a string; handle open failure
-with 404. Launch from the project root for the relative path. Do not construct
-filesystem paths from request input yet. General mapping, MIME types, file-size
-bounds, read-error policy, and traversal/symlink safety follow in separate steps.
+Implemented M6 first step: GET /hello.txt opens the fixed public/hello.txt in
+binary mode, transfers its stream buffer to ostringstream, and sends a text/plain
+200 with a calculated length. Opening failure reaches the shared 404. Existing
+GET / and POST /echo remain in source. The syntax check passes without warnings.
+
+Learner confirmed GET /hello.txt works and subsequent edits are served without
+rebuilding or restarting, explaining that each request reads the file anew.
+
+Implemented and reviewed contentTypeFor(const std::string& filename), mapping
+.txt to text/plain, .html to text/html, and .css to text/css, with
+application/octet-stream for unknown or absent extensions. It is used in the
+fixed file response. Extension matching is case-sensitive. Compilation is clean;
+the learner confirmed HTML headers and browser rendering.
+
+Both exact routes now share the file-serving branch, opening "public" + path.
+The tutor created the demo public/index.html at the learner's request. Review
+found MIME lookup still hardcoded hello.txt. The learner corrected it to
+contentTypeFor(path.substr(1)); review and compilation now pass without warnings.
+
+Bounded file reading is now implemented and reviewed: 4 KiB chunks append to
+one body string with MAX_FILE_SIZE = 1024 * 1024 checked before each append.
+Read errors or a cap violation return an empty 500; EOF and final partial chunks
+are handled normally. The open-failure 404 is retained. Compilation is clean.
+The obsolete ostringstream local has been removed; the include remains optional cleanup.
+
+The learner reported the small-limit rejection check succeeded. Inspection confirms
+MAX_FILE_SIZE is restored to 1024 * 1024 and compilation remains clean. The check
+does not establish all boundary/read-error behavior. Starting M7 does not mark
+the deferred general mapping/safety portion of M6 complete.
+
+Next task (M7): implement ssize_t sendAll(int clientSocket, const char* data,
+size_t length) above respond, without replacing call sites yet. Track totalSent
+and send from data + totalSent with length - totalSent remaining. Advance only
+on positive results; initially return -1 on an error and 0 on no progress, so
+the helper cannot spin indefinitely. Return the total only after all bytes are
+accepted. Review before integration. EINTR retry and SIGPIPE/disconnect behavior
+are follow-up tasks; this first helper is not the complete robust-I/O milestone.
+
+The learner explicitly wants general filename handling deferred; keep these two
+exact routes for now. Eventual general mapping with traversal/symlink safety
+remains M6 work, introduced one step at a time.
 
 ## Known limits and deferred work
 

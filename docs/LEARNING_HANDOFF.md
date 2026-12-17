@@ -38,6 +38,9 @@ offering the diagnosis. Keep mistakes factual and actionable.
 | Refactoring and POST | Proposed extracting response logic; implemented respond with status handling, GET /, POST /echo, and 404; reported successful quant echo | Can implement a useful function boundary and add method/path routing with guidance |
 | Empty bodies | Explained that Content-Length: 0 requires no further body bytes; reported successful empty POST echo | Understands the zero-length completion case and has manually checked the route |
 | Blocking and scheduling | Inspected top output, confirmed server stayed at one thread, and correctly predicted that sleep would not keep the thread running | Distinguishes blocking from CPU work in this example; process/thread ownership explanation was introduced, not independently assessed |
+| Fixed-file serving | Implemented GET /hello.txt using ifstream, binary input, rdbuf, ostringstream, and calculated response length; reported successful route and live file edits | Can integrate file-stream APIs with guidance; independently explained that reading anew per request makes rebuilding unnecessary for content edits |
+| MIME mapping | Implemented last-dot extraction, no-extension/unknown fallbacks, and txt/html/css mappings; corrected a MIME typo and connected the helper to the response | Can implement a small string-to-type helper with guidance; compilation clean and HTML headers/rendering reported successful |
+| Bounded file reads | Explained reusing a buffer and appending to one response body; implemented 4 KiB reads, pre-append 1 MiB cap, error/EOF distinction, and empty 500 responses | Can adapt the receive/accumulate pattern to file input with guidance; source review/compilation pass, cap behavior not yet manually checked |
 | Engineering questions | Asked about constexpr, paths/ports, string storage, and whether responses merit a struct | Seeks the reason behind implementation and abstraction choices |
 
 These are observed strengths, not a claim that the learner has mastered each area.
@@ -52,6 +55,7 @@ These are observed strengths, not a claim that the learner has mastered each are
 | Omitted --data in curl command | hello became another URL/hostname and the local request remained GET | Construct and explain GET and POST client commands independently |
 | Initial uncertainty about trim | Risk of confusing permitted value whitespace with malformed field names | Explain why value trimming does not repair an invalid name |
 | Initially needed explanation of path, server port, and ephemeral port | Networking addressing was unfamiliar | Trace source/destination endpoints and distinguish file descriptor from port without prompting |
+| Tried initializing a char array from substr's std::string result | An array cannot be initialized directly from that returned object | Explain return types and choose storage types independently; used std::string after tutor explanation |
 
 Some fixes followed explicit tutor explanations or snippets. Do not count those
 as independent debugging assessments. Revisit the concepts later using different
@@ -63,6 +67,9 @@ examples rather than repeatedly rehearsing the exact fixes.
 - C++17 requirements for from_chars and structured bindings; editor language mode
   and compiler flags are separate settings.
 - find versus find_first_of and std::string::npos.
+- Last-dot lookup, substr(pos) to the end, auto type inference, and size_t versus
+  ssize_t. Learner chose size_t for the search position after discussion; signed
+  syscall error counts versus unsigned lengths were explained, not independently assessed.
 - Loopback, paths, ports, ephemeral client ports, connection endpoint pairs, and
   accepted socket file descriptors. The learner correctly inferred that the OS
   assigns the connecting client an ephemeral port.
@@ -97,23 +104,55 @@ thread synchronization, profiling, or latency analysis; assess when introduced.
   core complete; no formal regression suite was run.
 - No formal test suite, benchmark baseline, concurrency assessment, or full HTTP
   protocol validation has been completed during these sessions.
+- Fixed-file GET /hello.txt is source-reviewed and passes the C++17 syntax check;
+  learner confirmed successful serving and updated contents after editing the
+  file without restarting. File-open failure/read errors are not runtime-verified.
+- MIME helper and its integration are source-reviewed and compile without warnings.
+  Learner confirmed HTML response headers and browser rendering. CSS mapping
+  is source-reviewed but not yet exercised through a served file.
+- Bounded file-reading loop is source-reviewed and compiles without warnings;
+  learner confirmed size rejection with a temporary 8-byte cap. Actual read errors
+  and broader boundaries remain unverified. The normal 1 MiB cap is now restored
+  in inspected source and compilation is clean.
 
 ## Resume here
 
 Read PROJECT_ROADMAP.md and inspect the current source first. M5 is core complete;
-current stage: starting M6.
+current stage: starting M7, with general M6 filename handling explicitly deferred.
 The learner extracted respond(int, const HttpRequest&, ParseStatus), including
 the 400 branch, routing, sending, and a complete-request log. Main filters
 Incomplete before the call and retains send-result handling and socket closure.
 This is slightly broader than the original complete-request-only helper plan;
 the present call site ensures incomplete requests never reach it.
 
-Next task: serve a small fixed public/hello.txt for GET /hello.txt, preserving
-existing routes. Teach ifstream/binary input and reading file bytes into a
-string, calculate Content-Length, and return 404 when opening fails. Keep the
-filesystem filename fixed and launch from the project root; general mapping and
-its path/file safety checks come later in M6. A response struct/formatter remains
-a possible refactor when useful; avoid treating it as a mandatory extra milestone.
+Fixed GET /hello.txt is now implemented with a fixed filename, binary input,
+ostringstream, and calculated response length. Shared fallback 404 is outside
+the route chain. The learner asked whether execution could jump to an else;
+the tutor explained early returns and continuing to common code after the chain.
+Independent explanation of that flow remains to assess.
+
+The fixed text route and live content edits are reported successful. The learner
+extended the same file branch to accept only GET /hello.txt or GET /index.html,
+opening "public" + path. The tutor supplied the demo HTML at the learner's request;
+do not credit it as independently written HTML. Compilation is clean.
+
+The review found MIME lookup still received hello.txt for either route. After
+a hint, the learner corrected it to contentTypeFor(path.substr(1)); this was
+reviewed and compiles cleanly. The learner then confirmed HTML headers/rendering.
+Bounded chunk accumulation is now implemented and reviewed: 1 MiB cap checked
+before appending, 4 KiB buffer, error versus EOF detection, and empty 500 for
+oversized files/read errors. The obsolete ostringstream local was removed.
+The learner confirmed the 8-byte cap check; source still has that temporary limit.
+The learner restored 1 MiB; inspection and compilation confirm it. Next task:
+write an isolated ssize_t sendAll(int, const char*, size_t) helper that advances
+an offset after positive sends, stops with -1 on errors or 0 on no progress,
+and returns the full count only after all bytes are accepted. Do not replace
+existing call sites until reviewed. Teach pointer offsets and remaining lengths;
+EINTR and SIGPIPE handling follow. General M6 mapping remains deferred. Broader boundary checks and read-error
+simulation remain unperformed. The learner explicitly deferred general
+filename handling; retain the two exact routes until revisiting that choice.
+File limits/read errors remain M6 work. A response struct/formatter remains a
+possible refactor when useful; avoid treating it as mandatory.
 
 ## Final M12 handoff to complete later
 
